@@ -37,7 +37,7 @@ display_mode3 = {'SHOW_PLATFORM_NR': True,
                  'PERIOD_ADVANCED_PREVIEW': -1} 
 display_modes = [display_mode0,display_mode1,display_mode2,display_mode3]
 
-Platform_Sides = ('LEFT','RIGHT') #Side the platform number should be shown, the i-th component refers to the i-th monitor
+Platform_Sides = ('RIGHT','LEFT') #Side the platform number should be shown, the i-th component refers to the i-th monitor
  
 font_path = 'fonts/default_font.c' #string, path to font
 display_text_spacing = 1 #unit: pixel(s), space between letters
@@ -94,6 +94,9 @@ class WienerLinienMonitor:
 
         min_len = min(map(len,[Pins_CS,Pins_DC,Pins_RST,Platform_Sides]))
         self.Monitors:list[Monitor] = []
+        
+        #TODO: REMOVE DEBUG CASE
+        self.displaymode = display_modes[0] #= self.__read_in_display_mode()
         for i in range(min_len):
             cs_i = Pins_CS[i]
             dc_i = Pins_DC[i]
@@ -104,7 +107,7 @@ class WienerLinienMonitor:
                                          normal_spacing = display_text_spacing,
                                          platform_display_side = Platform_Sides[i]))
         
-        self.displaymode = display_modes[0]
+        
         self.__monitors_update_display_variables()
 
         self.departure_data = None
@@ -145,7 +148,7 @@ class WienerLinienMonitor:
             self.Monitors[0].show_debug_text('WLAN CONNECTION FAILED',8,32)
             return False
         print('connected to WLAN.')
-        self.Monitors[0].clear(force_clear=True)
+        self.Monitors[0].show_debug_text('FETCHING DATA',54,32)
         return True
         
     def display(self):
@@ -184,8 +187,7 @@ class WienerLinienMonitor:
         list_stationSelect = [1 - pin_id.value() for pin_id in self.pl_stationSelect]
         self.station_index = int(''.join(map(str,list_stationSelect)),2)
 
-        list_displaymodeSelect = [1 - pin_id.value() for pin_id in self.pl_select_displaymode]
-        new_displaymode = display_modes[int(''.join(map(str,list_displaymodeSelect)),2)]
+        new_displaymode = self.__read_in_display_mode()
         if(new_displaymode!=self.displaymode):
             self.displaymode = new_displaymode
             self.__monitors_update_display_variables()
@@ -193,6 +195,10 @@ class WienerLinienMonitor:
         print('input is: line:',self.line_selected, 
               'station_index: ',self.station_index,'displaymode: ',self.displaymode)
 
+    def __read_in_display_mode(self):
+        list_displaymodeSelect = [1 - pin_id.value() for pin_id in self.pl_select_displaymode]
+        return display_modes[int(''.join(map(str,list_displaymodeSelect)),2)]
+         
     def __fetch_departure_data(self):
         '''Attempts once to fetch departure data from the API and converts it to an internal format. 
 
@@ -226,32 +232,30 @@ class WienerLinienMonitor:
         '''
         delta_time_fetched = int(time.time()-self.time_last_API_request)
         current_time = self.ref_time + timedelta(seconds=delta_time_fetched)
-        
-        
+    
         number_of_monitors = len(self.Monitors)
         should_update = number_of_monitors*[True]
-        current_departure_data = None
-        current_platform = None
+        current_platform = -1
         for i in range(number_of_monitors):
-            ticks1 = time.ticks_ms()
+            ticks1 = time.ticks_ms() # pyright: ignore[reportAttributeAccessIssue]
 
             Mo = self.Monitors[i]
             #TODO: find better comparing method
             previous_byte_array = str(Mo.Display.gs4_buf)
-           
+            if(self.departure_data == None): #TODO: log
+                return
             if(len(self.departure_data)>i): 
-                current_departure_data = self.departure_data[i]
-                current_platform = None if self.platforms==None or len(self.platforms)<=i else self.platforms[i]
-                Mo.show_departures(current_departure_data,current_time,current_platform)
+                current_platform = -1 if self.platforms==None or len(self.platforms)<=i else self.platforms[i]
+                Mo.show_departures(self.departure_data[i],current_time,current_platform)
 
-            elif(len(self.departure_data)==i):#first empty monitor should display optional text
-                Mo.show_empty_monitor_info(current_departure_data,current_platform,current_time)
+            elif(len(self.departure_data)==i):#case of first empty monitor; should display optional text
+                Mo.show_empty_monitor_info(self.departure_data[i-1],current_platform,current_time)
 
             should_update[i] = str(Mo.Display.gs4_buf) != previous_byte_array
             
-            delta_ms = time.ticks_diff(time.ticks_ms(),ticks1)
+            delta_ms = time.ticks_diff(time.ticks_ms(),ticks1) # pyright: ignore[reportAttributeAccessIssue]
             print('time for update of monitor',i,':',delta_ms,'ms')
-            time.sleep_ms(UPDATE_PERIOD*1000//number_of_monitors-delta_ms)
+            time.sleep_ms(UPDATE_PERIOD*1000//number_of_monitors-delta_ms) # pyright: ignore[reportAttributeAccessIssue]
 
         for i in range(number_of_monitors):
             if(should_update[i]):

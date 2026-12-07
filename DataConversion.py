@@ -16,13 +16,13 @@ def stripDatetime(datetime_str:str):
     list_time_str = time_str.split(':')
     list_time_int = list(map(int,list_time_str))
 
-    return datetime(*list_date_int,*list_time_int)
+    return datetime(*list_date_int,*list_time_int) # pyright: ignore[reportArgumentType]
 
 def fetch(line_selected:str, station_selected:int):
     '''**returns:** API data as a dictionary | None, if an error occured.'''
     list_meassure_ids = __get_meassured_ids(line_selected,station_selected)
     URL = __generateAPI_URL(list_meassure_ids)
-    data = None
+    data = None # pyright: ignore[reportAssignmentType]
     try:
         response = urequests.get(URL)
         data:dict = response.json()
@@ -146,7 +146,7 @@ def __get_departures_platform_mode(data:dict,number_of_monitors):
     platform_departure_tuples = platform_departure_tuples[:number_of_monitors] #only keep platforms with most departures
     platform_departure_tuples.sort(key=lambda x: x[0]) #sort by platform number, ascending
     departures = [tup[1] for tup in platform_departure_tuples]
-    platforms = [tup[0] for tup in platform_departure_tuples]
+    platforms = [int(tup[0]) for tup in platform_departure_tuples]
     return departures, platforms
 
 def __get_departures_direction_mode(data:dict,number_of_monitors = 2):
@@ -177,7 +177,7 @@ def __get_departures_direction_mode(data:dict,number_of_monitors = 2):
     departures[0].sort(key=lambda x: x['time']) #sort by departure time, ascending
     departures[1].sort(key=lambda x: x['time']) #sort by departure time, ascending
     
-    return departures, number_of_monitors*[None]
+    return departures, number_of_monitors*[-1]
 
 def __get_unfiltered_departure_data(data:dict):
     '''
@@ -232,7 +232,7 @@ def __get_unfiltered_departure_data(data:dict):
                 dep_time_str:str = dep_data['departureTime']['timeReal'] if 'timeReal' in dep_data['departureTime'] \
                                                                     else dep_data['departureTime']['timePlanned']
                 dep_time = stripDatetime(dep_time_str)
-                towards = __check_station_name(towards_raw)
+                towards = __check_station_name(towards_raw, line)
 
                 #append to departures
                 toAppend = {'towards':towards,'time':dep_time,'foldingRamp':folding_ramp,'line':line, 'direction':vehicle_direction}
@@ -242,20 +242,22 @@ def __get_unfiltered_departure_data(data:dict):
                 unfiltered_departures[platform_nr].append(toAppend)
     return unfiltered_departures
 
-def __check_station_name(name:str, line:str = None):
+def __check_station_name(name:str, line:str):
     '''
     attempts to clean up the station name of e.g. 
     - encoding errors, 
     - trailing/leading whitespaces, 
     - special cases like 'HEILIGENSTADT S+U' -> 'HEILIGENSTADT'
     '''
-    value = name.upper().strip()
+
+    #need for replacement ÃŸ -> SS? probably it is correct decoded and need only to replace ß -> SS
+    value = name.replace('ß','SS').upper().strip()
+    
     #deal with special cases like 'HEILIGENSTADT S+U'
     if ' ' in value:
         value = value[:value.index(' ',6)]
     #TODO: check for decoding errors here
-    #need for replacement ÃŸ -> SS? probably it is correct decoded and need only to replace ß -> SS
-    value.replace('ß','SS')
+    
     common_names = ['OBERLAA', 'LEOPOLDAU', 'KARLSPLATZ', 'SEESTADT', 
                     'SIMMERING', 'OTTAKRING','HÜTTELDORF', 'HEILIGENSTADT', 
                     'SIEBENHIRTEN', 'FLORIDSDORF','ALAUDAGASSE','ASPERNSTRASSE']
